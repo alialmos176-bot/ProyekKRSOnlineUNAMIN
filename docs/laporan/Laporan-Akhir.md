@@ -239,23 +239,172 @@ Proses pengisian KRS dilakukan melalui tahapan berikut:
 
 Apabila terjadi kegagalan pada tahapan utama, sistem menjalankan mekanisme rollback untuk membatalkan perubahan yang sudah dilakukan.
 
-## 3.4 Perancangan Class Diagram
+### 3.4 Diagram Kelas
 
-Class diagram menggambarkan hubungan antarclass dalam aplikasi Layanan KRS Online UNAMIN.
+Diagram kelas menggambarkan struktur aplikasi KRS Online UNAMIN serta hubungan antar kelas yang menerapkan Facade Pattern dan Adapter Pattern.
 
-Class `KRSFacade` berhubungan dengan beberapa subsistem, yaitu pemeriksaan UKT, pemeriksaan prasyarat, pemeriksaan kuota, pembayaran, penyimpanan KRS, dan notifikasi.
+Kelas `KRSFacade` berperan sebagai pusat layanan yang mengoordinasikan pemeriksaan UKT, prasyarat mata kuliah, kuota kelas, pembayaran, penyimpanan KRS, dan pengiriman notifikasi. Kelas `RegistryLayanan` digunakan untuk mendaftarkan dan mengambil Adapter pembayaran maupun notifikasi.
 
-Interface `PembayaranTarget` digunakan oleh adapter bank, sedangkan interface `NotifikasiTarget` digunakan oleh adapter notifikasi. Setiap adapter menerjemahkan kebutuhan interface target agar dapat menggunakan layanan legacy.
+Interface `PembayaranTarget` diterapkan oleh `BankBNIAdapter`, `BankBRIAdapter`, `BankMandiriAdapter`, dan `BankDanamonAdapter`. Sementara itu, interface `NotifikasiTarget` diterapkan oleh `WhatsAppAdapter`, `SMSAdapter`, dan `EmailAdapter`.
+
+Setiap Adapter menghubungkan interface target dengan layanan legacy atau gateway yang sesuai. Dengan demikian, `KRSFacade` dapat menggunakan layanan pembayaran dan notifikasi melalui interface yang seragam tanpa harus bergantung langsung pada perbedaan implementasi masing-masing layanan.
+
+**&#x20;Diagram Kelas Aplikasi KRS Online UNAMIN**
+
+```mermaid
+classDiagram
+direction TB
+
+class KRSFacade {
+  -CekTagihanUKT cekUKT
+  -CekPrasyarat cekPrasyarat
+  -CekKuotaKelas cekKuota
+  -PenyimpananKRS penyimpanan
+  -RegistryLayanan registry
+  +isiKRS(mahasiswa, mataKuliah, namaBank, namaKanal, tujuanNotifikasi) HasilKRS
+}
+
+class RegistryLayanan {
+  -Map daftarBank
+  -Map daftarNotifikasi
+  +daftarkanBank(nama, adapter)
+  +ambilBank(nama) PembayaranTarget
+  +daftarkanNotifikasi(nama, adapter)
+  +ambilNotifikasi(nama) NotifikasiTarget
+}
+
+class PembayaranTarget {
+  <<interface>>
+  +bayar(tagihan) HasilPembayaran
+  +batalkan(kodeTransaksi) boolean
+  +namaBank() String
+}
+
+class NotifikasiTarget {
+  <<interface>>
+  +kirim(tujuan, pesan)
+  +namaKanal() String
+}
+
+class BankBNIAdapter
+class BankBRIAdapter
+class BankMandiriAdapter
+class BankDanamonAdapter
+class WhatsAppAdapter
+class SMSAdapter
+class EmailAdapter
+
+class BankBNILegacy
+class BankBRILegacy
+class BankMandiriLegacy
+class BankDanamonLegacy
+class GatewayWhatsApp
+class GatewaySMS
+class GatewayEmail
+
+class CekTagihanUKT
+class CekPrasyarat
+class CekKuotaKelas
+class PenyimpananKRS
+class Mahasiswa
+class MataKuliah
+class TagihanUKT
+class HasilPembayaran
+class HasilKRS
+class KRS
+
+PembayaranTarget <|.. BankBNIAdapter
+PembayaranTarget <|.. BankBRIAdapter
+PembayaranTarget <|.. BankMandiriAdapter
+PembayaranTarget <|.. BankDanamonAdapter
+
+NotifikasiTarget <|.. WhatsAppAdapter
+NotifikasiTarget <|.. SMSAdapter
+NotifikasiTarget <|.. EmailAdapter
+
+BankBNIAdapter --> BankBNILegacy
+BankBRIAdapter --> BankBRILegacy
+BankMandiriAdapter --> BankMandiriLegacy
+BankDanamonAdapter --> BankDanamonLegacy
+
+WhatsAppAdapter --> GatewayWhatsApp
+SMSAdapter --> GatewaySMS
+EmailAdapter --> GatewayEmail
+
+KRSFacade --> CekTagihanUKT
+KRSFacade --> CekPrasyarat
+KRSFacade --> CekKuotaKelas
+KRSFacade --> PenyimpananKRS
+KRSFacade --> RegistryLayanan
+RegistryLayanan --> PembayaranTarget
+RegistryLayanan --> NotifikasiTarget
+KRSFacade --> Mahasiswa
+KRSFacade --> MataKuliah
+KRSFacade --> HasilKRS
+KRSFacade --> KRS
+```
+
 
 Dokumentasi class diagram disimpan pada:
 
 `docs/diagram/class-diagram.md`
 
-## 3.5 Perancangan Sequence Diagram
+### 3.5 Diagram Sekuen
 
-Sequence diagram menggambarkan urutan komunikasi antarobjek ketika mahasiswa melakukan pengisian KRS dan seluruh proses berhasil.
+Diagram sekuen menggambarkan urutan komunikasi antara mahasiswa, `KRSFacade`, komponen pemeriksaan, Adapter pembayaran, layanan legacy, penyimpanan KRS, dan Adapter notifikasi ketika mahasiswa melakukan pengisian KRS.
 
-Alur dimulai ketika mahasiswa mengirimkan permintaan kepada `KRSFacade`. Selanjutnya Facade memanggil subsistem pemeriksaan UKT, prasyarat, dan kuota. Setelah seluruh pemeriksaan berhasil, sistem memproses pembayaran melalui adapter bank, menyimpan data KRS, dan mengirimkan notifikasi melalui adapter yang sesuai.
+Proses dimulai ketika mahasiswa memanggil metode `isiKRS()` pada `KRSFacade`. Selanjutnya, Facade memeriksa tagihan UKT, memvalidasi prasyarat mata kuliah, dan memesan kuota setiap mata kuliah. Setelah pemeriksaan berhasil, Facade mengambil Adapter bank melalui `RegistryLayanan` untuk memproses pembayaran.
+
+Adapter bank meneruskan permintaan pembayaran kepada layanan legacy yang sesuai. Jika pembayaran berhasil, data KRS disimpan. Setelah itu, Facade mengambil Adapter notifikasi dan mengirimkan pemberitahuan kepada mahasiswa. Proses berakhir dengan hasil pengisian KRS berhasil.
+
+**&#x20;Diagram Sekuen Proses Pengisian KRS**
+
+```mermaid
+sequenceDiagram
+    actor M as Mahasiswa
+    participant F as KRSFacade
+    participant U as CekTagihanUKT
+    participant P as CekPrasyarat
+    participant Q as CekKuotaKelas
+    participant R as RegistryLayanan
+    participant A as BankAdapter
+    participant B as BankLegacy
+    participant S as PenyimpananKRS
+    participant N as NotifikasiAdapter
+
+    M->>F: isiKRS(data mahasiswa, mata kuliah)
+    F->>U: periksa(mahasiswa)
+    U-->>F: Data tagihan UKT
+
+    F->>P: periksa(mahasiswa, mata kuliah)
+    P-->>F: Prasyarat valid
+
+    loop Setiap mata kuliah
+        F->>Q: pesan(mata kuliah)
+        Q-->>F: Kuota berhasil dipesan
+    end
+
+    F->>R: ambilBank(namaBank)
+    R-->>F: PembayaranTarget
+
+    F->>A: bayar(tagihan)
+    A->>B: Proses pembayaran
+    B-->>A: Hasil pembayaran
+    A-->>F: HasilPembayaran berhasil
+
+    F->>S: simpan(data KRS)
+    S-->>F: Data berhasil disimpan
+
+    F->>R: ambilNotifikasi(namaKanal)
+    R-->>F: NotifikasiTarget
+
+    F->>N: kirim(tujuan, pesan)
+    N-->>F: Notifikasi dikirim
+
+    F-->>M: Pengisian KRS berhasil
+```
+
+
 
 Dokumentasi sequence diagram disimpan pada:
 
@@ -305,26 +454,48 @@ Penerapan ini membuat kode utama lebih terstruktur, mudah digunakan, dan mengura
 
 Adapter Pattern digunakan untuk menyatukan layanan pembayaran dan notifikasi yang memiliki cara kerja berbeda.
 
-### 4.3.1 Adapter Pembayaran
+#### 4.3.1 Adapter Pembayaran Bank
 
-Sistem menyediakan adapter untuk empat layanan bank, yaitu:
+Aplikasi menyediakan empat Adapter pembayaran, yaitu `BankBNIAdapter`, `BankBRIAdapter`, `BankMandiriAdapter`, dan `BankDanamonAdapter`. Keempat Adapter mengimplementasikan interface `PembayaranTarget` sehingga dapat digunakan melalui metode yang seragam, meskipun setiap layanan bank legacy memiliki cara pemanggilan dan format hasil yang berbeda.
 
-1. `BankBNIAdapter`
-2. `BankBRIAdapter`
-3. `BankMandiriAdapter`
-4. `BankDanamonAdapter`
+1. **BankBNIAdapter**
 
-Setiap adapter menerapkan interface `PembayaranTarget`. Adapter bertugas menerjemahkan pemanggilan dari sistem agar sesuai dengan cara kerja class legacy masing-masing bank.
+   Adapter ini menerjemahkan data `TagihanUKT` menjadi nomor virtual account dan nominal pembayaran bertipe `long`, kemudian meneruskannya melalui metode `bayarVA()` milik `BankBNILegacy`. Hasil berupa kode `"00"` diterjemahkan menjadi pembayaran berhasil, sedangkan kode lainnya diterjemahkan menjadi pembayaran ditolak. Proses pembatalan menggunakan metode `reversal()` dan memeriksa kode hasil `"00"`.
 
-### 4.3.2 Adapter Notifikasi
+2. **BankBRIAdapter**
 
-Sistem menyediakan tiga adapter notifikasi, yaitu:
+   Adapter ini menerjemahkan data tagihan menjadi objek `Map<String, String>` dengan atribut `virtual_account` dan `amount`. Data tersebut dikirim melalui metode `prosesPembayaran()` milik `BankBRILegacy`. Adapter menerjemahkan nilai status `"SUCCESS"` menjadi status berhasil dan mengambil nomor referensi serta pesan dari hasil layanan. Pembatalan pembayaran diteruskan melalui metode `batalkanPembayaran()`.
 
-1. `WhatsAppAdapter`
-2. `SMSAdapter`
-3. `EmailAdapter`
+3. **BankMandiriAdapter**
 
-Ketiga adapter tersebut menerapkan interface `NotifikasiTarget`. Dengan demikian, Facade dapat mengirimkan notifikasi tanpa harus mengetahui detail implementasi masing-masing layanan.
+   Adapter ini menerjemahkan data tagihan menjadi tiga parameter, yaitu NIM, nomor virtual account, dan jumlah pembayaran dalam satuan sen. Konversi nominal dilakukan menggunakan `movePointRight(2)` sebelum dikirim melalui metode `pay()` milik `BankMandiriLegacy`. Nilai hasil `1` diterjemahkan sebagai pembayaran berhasil. Pembatalan dilakukan melalui metode `cancel()`.
+
+4. **BankDanamonAdapter**
+
+   Adapter ini menerjemahkan data tagihan menjadi nomor virtual account dan nominal bertipe `long`, kemudian meneruskannya melalui metode `transfer()` milik `BankDanamonLegacy`. Nilai hasil `1` diterjemahkan menjadi pembayaran berhasil, sedangkan nilai lainnya menjadi pembayaran gagal. Pembatalan transaksi menggunakan metode `reversal()`.
+
+Dengan adanya keempat Adapter tersebut, perbedaan metode pemanggilan, parameter, tipe data, dan kode hasil dari setiap layanan bank dapat disesuaikan ke dalam interface `PembayaranTarget`. Facade tidak perlu menangani perbedaan teknis masing-masing bank secara langsung.
+
+
+
+#### 4.3.2 Adapter Notifikasi
+
+Aplikasi menyediakan tiga Adapter notifikasi, yaitu `WhatsAppAdapter`, `SMSAdapter`, dan `EmailAdapter`. Ketiganya mengimplementasikan interface `NotifikasiTarget` yang menyediakan metode `kirim(tujuan, pesan)` dan `namaKanal()`. Meskipun menggunakan interface yang sama, setiap Adapter memiliki cara pemanggilan gateway yang berbeda.
+
+1. **WhatsAppAdapter**
+
+   Adapter ini meneruskan parameter tujuan dan pesan melalui metode `sendMessage()` milik `GatewayWhatsApp`. Hasil pengiriman berupa nilai boolean. Jika hasilnya `false`, Adapter melempar `IllegalStateException` dengan pesan bahwa notifikasi WhatsApp gagal dikirim.
+
+2. **SMSAdapter**
+
+   Adapter ini meneruskan tujuan dan isi pesan melalui metode `kirimSMS()` milik `GatewaySMS`. Hasil pengiriman berupa kode teks. Kode `"200"` dianggap sebagai pengiriman berhasil, sedangkan kode lainnya menyebabkan `IllegalStateException`.
+
+3. **EmailAdapter**
+
+   Adapter ini meneruskan tujuan, subjek, dan isi pesan melalui metode `send()` milik `GatewayEmail`. Subjek email ditetapkan menjadi `"Informasi KRS Online UNAMIN"`, sedangkan isi pesan diterima dari parameter metode `kirim()`.
+
+Ketiga Adapter tersebut menerjemahkan perbedaan nama metode, parameter, dan mekanisme hasil pengiriman dari masing-masing gateway ke dalam interface `NotifikasiTarget`. Dengan demikian, komponen utama aplikasi dapat mengirimkan notifikasi tanpa perlu mengetahui detail pemanggilan setiap gateway.
+
 
 ## 4.4 Implementasi Open/Closed Principle
 
@@ -364,8 +535,6 @@ Berdasarkan hasil menjalankan perintah `mvn clean test`, diperoleh hasil sebagai
 | Status | BUILD SUCCESS |
 
 Hasil tersebut menunjukkan bahwa seluruh skenario pengujian yang dibuat berhasil dijalankan.
-
-## 4.7 Hasil Implementasi Program
 
 ## 4.7 Hasil Implementasi Program
 
@@ -459,3 +628,10 @@ Nilai tersebut mengajarkan bahwa kerja sama harus dilakukan untuk tujuan yang ba
 | | **Total** | | **100%** |
 
 Pembagian kontribusi tersebut menunjukkan porsi keterlibatan setiap anggota dalam penyelesaian proyek Layanan KRS Online UNAMIN.
+# DAFTAR PUSTAKA
+
+1. Gamma, E., Helm, R., Johnson, R., dan Vlissides, J. (1994). *Design Patterns: Elements of Reusable Object-Oriented Software*. Addison-Wesley.
+
+2. Oracle. *Java Platform, Standard Edition 21 API Specification: InputStreamReader*. https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/InputStreamReader.html
+
+3. JUnit Team. *JUnit 5 User Guide*. https://junit.org/junit5/docs/current/user-guide/
