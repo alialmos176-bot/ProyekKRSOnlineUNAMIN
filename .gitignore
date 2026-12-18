@@ -1,0 +1,20 @@
+
+# Folder hasil kompilasi Maven
+target/
+
+# File hasil kompilasi Java
+*.class
+
+# File log
+*.log
+
+# Konfigurasi Visual Studio Code
+.vscode/
+
+# File konfigurasi sistem operasi
+.DS_Store
+Thumbs.db
+
+# File sementara
+*.tmp
+*.bak
